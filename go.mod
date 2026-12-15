@@ -1,12 +1,12 @@
 module github.com/codefly-dev/service-python-connect
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/codefly-dev/authority/libraries/authority-client/go v0.2.1-0.20261125191925-75e89768397f
 	github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261125191925-75e89768397f
-	github.com/codefly-dev/core v0.20.9-0.20261215174445-ba8330d82950
-	github.com/codefly-dev/service-python v0.0.72-0.20261215174617-0e96c49ebef3
+	github.com/codefly-dev/core v0.20.9-0.20261215182638-c888f3669347
+	github.com/codefly-dev/service-python v0.0.72-0.20261215182630-0f23a7b7c3d9
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
@@ -130,10 +130,10 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
