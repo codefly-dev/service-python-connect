@@ -1,0 +1,43 @@
+"""EchoService: the implementation of proto/api.proto.
+
+The base class, the messages and the client are generated from the proto by
+``codefly sync`` into ``src/gen/`` (``api_connect.py``, ``api_pb2.py``); this file
+is yours. Add an RPC to the proto, sync, and implement it here as an ``async``
+method named after it in snake_case. A method you have not implemented answers
+``unimplemented``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+from connectrpc.request import RequestContext
+
+from src.gen.api_connect import EchoService
+from src.gen.api_pb2 import (
+    EchoRequest,
+    EchoResponse,
+    EchoStreamRequest,
+    EchoStreamResponse,
+)
+from src.hop import CALLER
+
+
+class Echo(EchoService):
+    async def echo(
+        self, request: EchoRequest, ctx: RequestContext[EchoRequest, EchoResponse]
+    ) -> EchoResponse:
+        # Who the call is for comes from the verified Work Context, never from
+        # a header the caller sent.
+        caller = CALLER.get()
+        return EchoResponse(
+            message=request.message, owner=caller.owner if caller else ""
+        )
+
+    async def echo_stream(
+        self,
+        request: EchoStreamRequest,
+        ctx: RequestContext[EchoStreamRequest, EchoStreamResponse],
+    ) -> AsyncIterator[EchoStreamResponse]:
+        for _ in range(max(request.repeat, 1)):
+            yield EchoStreamResponse(message=request.message)

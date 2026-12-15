@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Service.Name.DNSCase }}
+  namespace: {{ .Namespace }}
+spec:
+  selector:
+    app: {{ .Service.Name.DNSCase}}
+  ports:
+{{- if .Deployment.Parameters.GRPCPort }}
+    - protocol: TCP
+      name: grpc-port
+      # gRPC is HTTP/2 cleartext with prior knowledge on this listener.
+      appProtocol: kubernetes.io/h2c
+      port: {{ .Deployment.Parameters.GRPCPort }}
+      targetPort: {{ .Deployment.Parameters.GRPCPort }}
+{{- end }}
+    - protocol: TCP
+      name: connect-port
+      # Connect and gRPC-Web over HTTP/1.1 (and HTTP/2): the face a browser and
+      # the L7 hop reach.
+      appProtocol: http
+      port: {{ .Deployment.Parameters.ConnectPort }}
+      targetPort: {{ .Deployment.Parameters.ConnectPort }}

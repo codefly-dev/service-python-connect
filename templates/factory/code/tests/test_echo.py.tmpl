@@ -1,0 +1,55 @@
+"""EchoService as a caller reaches it: through the agent's entry, behind the
+hop's admission, over Connect's JSON protocol (the one curl speaks)."""
+
+from src.hop import CALLER
+
+ECHO = "/api.v1.EchoService/Echo"
+JSON = {"content-type": "application/json"}
+
+
+async def test_an_admitted_call_is_served_for_its_verified_owner(client, stamp):
+    response = await client.post(
+        ECHO, json={"message": "hello"}, headers=JSON | stamp(ECHO)
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"message": "hello", "owner": "fixture-owner"}
+    # The identity is the call's alone: nothing of it outlives the call.
+    assert CALLER.get() is None
+
+
+async def test_an_unstamped_call_is_refused_in_connects_own_shape(client):
+    response = await client.post(ECHO, json={"message": "hello"}, headers=JSON)
+    assert response.status_code == 401
+    assert response.json()["code"] == "unauthenticated"
+
+
+async def test_an_admission_for_another_procedure_is_refused(client, stamp):
+    stamped = stamp("/api.v1.EchoService/EchoStream")
+    response = await client.post(
+        ECHO, json={"message": "hello"}, headers=JSON | stamped
+    )
+    assert response.status_code == 401
+
+
+async def test_an_admission_is_single_use(client, stamp):
+    stamped = JSON | stamp(ECHO)
+    first = await client.post(ECHO, json={"message": "once"}, headers=stamped)
+    assert first.status_code == 200, first.text
+    replayed = await client.post(ECHO, json={"message": "twice"}, headers=stamped)
+    assert replayed.status_code == 401
+    assert "stamp_replayed" in replayed.json()["message"]
+
+
+async def test_a_procedure_nobody_serves_is_not_disclosed_to_an_unstamped_caller(
+    client,
+):
+    response = await client.post("/api.v1.Nope/Nothing", json={}, headers=JSON)
+    assert response.status_code == 401
+
+
+async def test_the_probes_are_open(client, admission):
+    assert (await client.get("/health")).status_code == 200
+    ready = await client.get("/ready")
+    assert ready.status_code == 200, ready.text
+    admission.release()
+    assert (await client.get("/ready")).status_code == 503

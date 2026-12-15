@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package api.v1;
+
+// EchoService is a starter contract. Replace it with your own RPCs: `codefly
+// sync` regenerates the Python base class, messages and client in
+// code/src/gen/, and you implement each RPC in code/src/service.py.
+service EchoService {
+  // Echo answers with the message it was sent, and who sent it.
+  rpc Echo(EchoRequest) returns (EchoResponse);
+  // EchoStream answers with the message, repeat times.
+  rpc EchoStream(EchoStreamRequest) returns (stream EchoStreamResponse);
+}
+
+message EchoRequest {
+  string message = 1;
+}
+
+message EchoResponse {
+  string message = 1;
+  // The owner of the Work Context the call was admitted under.
+  string owner = 2;
+}
+
+message EchoStreamRequest {
+  string message = 1;
+  int32 repeat = 2;
+}
+
+message EchoStreamResponse {
+  string message = 1;
+}

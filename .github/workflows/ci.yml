@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: codefly-dev/core/.github/workflows/go-service-ci.yml@18555ee1d782b6b37957d16c0a9195f7cd6f44ed
+    with:
+      # The lifecycle test drives `uv` on the host (dependency sync, pytest,
+      # Hypercorn); it isn't on the runner by default. Docker, which runs the
+      # proto companion Sync generates through, is.
+      setup-run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+  # The runner lifecycle (Init / Start / Stop / Destroy) is concurrent gRPC
+  # handlers sharing runnerMu: a lost lock is a data race, not a failed
+  # assertion, so only the race detector makes that regression visible.
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          # setup-go's cache tar corrupts the downloaded toolchain module on
+          # restore.
+          cache: false
+      - name: Setup
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Test (race detector)
+        run: go test -race ./...
+
+  networking:
+    uses: codefly-dev/.github/.github/workflows/networking.yml@18de537be73317829102c1f41d14fbc7df464091

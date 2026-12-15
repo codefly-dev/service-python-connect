@@ -1,0 +1,39 @@
+# ✋ Welcome to the service agent python-connect
+
+A proto-first Python service on [ConnectRPC for Python](https://connectrpc.com/docs/python/getting-started/).
+`proto/api.proto` is the contract: `codefly sync` generates the messages, a
+service base class you subclass, its ASGI application and a typed client into
+`code/src/gen/`, through the codefly proto companion. You implement the RPCs in
+`code/src/service.py`.
+
+## One process, every protocol
+
+Hypercorn serves the application on both endpoints the service declares:
+
+- `grpc` (api: grpc) — carries the proto contract dependents generate their
+  clients from; native gRPC callers (connect-go, grpc-go) dial it;
+- `connect` (api: connect) — the HTTP face a browser and the hop reach, and
+  where the probes answer (`/health`, `/ready`).
+
+Each port answers Connect and gRPC-Web over HTTP/1.1 and HTTP/2, and gRPC over
+HTTP/2 cleartext. `curl -H 'content-type: application/json' -d '{"message":"hi"}'
+<connect>/api.v1.EchoService/Echo` works, behind the hop's admission.
+
+## Developer Experience
+- uv (`uv add <package>`, `uv add --dev <package>`)
+- hot-reload (Hypercorn `--reload`)
+- `codefly sync` regenerates the stubs when the proto changes
+
+## Every call is verified by the hop's admission
+
+What Hypercorn serves is `codefly_hop_entry.py`, a module this agent writes and
+rewrites on every start: it wraps the whole application in the authority's
+verifier (`src/hop.py`, `HopAdmission`), which checks every call — whatever its
+protocol — against the procedure the hop signed for, and refuses an unstamped
+one as `unauthenticated` in the caller's own protocol. Nothing in `src/`
+installs it, so a service or RPC you add is admitted without opting in.
+
+What this does **not** yet do: `src/hop.py` is your file after creation, and
+editing it can stop the verification; this agent detects a service with no
+admission at all, not a broken one. Treat it as "codefly installs it for you",
+not "you cannot take it out".

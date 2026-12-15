@@ -1,0 +1,117 @@
+"""The ASGI application this service is: its Connect services, its probes and
+its lifespan, on one listener.
+
+``Server`` routes each call to the Connect application serving its procedure —
+``/<package>.<Service>/<Method>``, the path Connect, gRPC-Web and gRPC all use
+— and answers the two probes itself. It builds the hop's verifier before the
+first call can arrive (``hop.build``) and closes it last.
+
+It is not where the hop's admission is applied: ``codefly_hop_entry.py``, the
+module hypercorn serves, wraps this application in ``src.hop.HopAdmission``,
+so every procedure, including one you add here, is admitted without opting in.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+
+from src import hop
+
+_log = logging.getLogger(__name__)
+
+# A hook run at startup or shutdown, in the order given.
+Hook = Callable[[], Awaitable[None]]
+
+
+class Server:
+    """Serves ``services``, each a generated ``…ASGIApplication``.
+
+    ``startup`` hooks run after the verifier is built, ``shutdown`` hooks before
+    it is closed, so no hook runs while a call could be served unverified.
+    """
+
+    def __init__(
+        self,
+        services: Sequence,
+        *,
+        startup: Sequence[Hook] = (),
+        shutdown: Sequence[Hook] = (),
+    ) -> None:
+        if not services:
+            raise ValueError("a server serves at least one Connect service")
+        self._routes = {service.path: service for service in services}
+        if len(self._routes) != len(services):
+            raise ValueError("two services are served at the same path")
+        # A procedure no service serves is answered by the first one, which
+        # replies in the caller's protocol that the procedure does not exist.
+        self._fallback = services[0]
+        self._startup, self._shutdown = tuple(startup), tuple(shutdown)
+        self._close_admission = None
+
+    async def __call__(self, scope, receive, send) -> None:
+        kind = scope["type"]
+        if kind == "lifespan":
+            await self._lifespan(receive, send)
+            return
+        path = scope.get("path", "")
+        if kind == "http" and path in hop.OPEN_PATHS:
+            await _probe(path, send)
+            return
+        service, _, _ = path[1:].partition("/")
+        await self._routes.get(f"/{service}", self._fallback)(scope, receive, send)
+
+    async def _lifespan(self, receive, send) -> None:
+        while True:
+            message = await receive()
+            if message["type"] == "lifespan.startup":
+                try:
+                    # First, so nothing this process serves starts before the
+                    # verifier exists. It raises, and the process refuses to
+                    # start, when an input is missing.
+                    self._close_admission = await hop.build()
+                    for hook in self._startup:
+                        await hook()
+                except Exception as failure:  # noqa: BLE001 - reported to the server
+                    _log.exception("startup failed")
+                    await send(
+                        {"type": "lifespan.startup.failed", "message": str(failure)}
+                    )
+                    return
+                await send({"type": "lifespan.startup.complete"})
+            elif message["type"] == "lifespan.shutdown":
+                try:
+                    for hook in self._shutdown:
+                        await hook()
+                finally:
+                    # Last, so a call still being served keeps its verifier.
+                    if self._close_admission is not None:
+                        await self._close_admission()
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+
+
+async def _probe(path: str, send) -> None:
+    """``/health``: this process is up. ``/ready``: this replica holds trusted
+    authority keys, so it can admit the calls sent to it; one that cannot
+    withdraws from rotation rather than refusing every call it is given. Neither
+    answer carries anything that is not already public."""
+    status, body = 200, {"status": "serving"}
+    if path == "/ready":
+        if hop.ADMISSION.ready():
+            body = {"ready": True}
+        else:
+            status, body = 503, {"ready": False, "reason": "keys_unavailable"}
+    payload = json.dumps(body).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(payload)).encode()),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": payload})
