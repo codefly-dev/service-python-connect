@@ -34,4 +34,10 @@ def _service_manifest_reachable() -> bool:
 if _service_manifest_reachable():
     codefly.init()
 
-app = Server([EchoServiceASGIApplication(Echo())])
+app = Server(
+    [EchoServiceASGIApplication(Echo())],
+    # The exact origins of the browser front ends allowed to call this service
+    # ("https://app.example.com"). None by default: a page on another origin is
+    # refused by the browser.
+    cors_origins=(),
+)

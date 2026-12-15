@@ -53,3 +53,61 @@ async def test_the_probes_are_open(client, admission):
     assert ready.status_code == 200, ready.text
     admission.release()
     assert (await client.get("/ready")).status_code == 503
+
+
+FRONT_END = "https://app.example.invalid"
+PREFLIGHT = {
+    "origin": FRONT_END,
+    "access-control-request-method": "POST",
+    "access-control-request-headers": "content-type,connect-protocol-version",
+}
+
+
+async def test_an_unlisted_origin_is_refused_its_preflight(client):
+    # The scaffold lists no origin, so no page on another origin may call it.
+    response = await client.options(ECHO, headers=PREFLIGHT)
+    assert response.status_code == 403
+    assert "access-control-allow-origin" not in response.headers
+
+
+async def test_a_listed_origin_may_call_from_a_browser(stamp):
+    from httpx import ASGITransport, AsyncClient
+
+    from src.gen.api_connect import EchoServiceASGIApplication
+    from src.hop import HopAdmission
+    from src.server import Server
+    from src.service import Echo
+
+    app = HopAdmission(
+        Server([EchoServiceASGIApplication(Echo())], cors_origins=(FRONT_END,))
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://service.invalid"
+    ) as browser:
+        preflight = await browser.options(ECHO, headers=PREFLIGHT)
+        assert preflight.status_code == 204
+        assert preflight.headers["access-control-allow-origin"] == FRONT_END
+        assert (
+            "connect-protocol-version"
+            in preflight.headers["access-control-allow-headers"]
+        )
+
+        response = await browser.post(
+            ECHO,
+            json={"message": "hello"},
+            headers=JSON | stamp(ECHO) | {"origin": FRONT_END},
+        )
+        assert response.status_code == 200, response.text
+        assert response.headers["access-control-allow-origin"] == FRONT_END
+        assert "grpc-status" in response.headers["access-control-expose-headers"]
+
+
+def test_a_wildcard_origin_is_refused():
+    import pytest
+
+    from src.gen.api_connect import EchoServiceASGIApplication
+    from src.server import Server
+    from src.service import Echo
+
+    with pytest.raises(ValueError):
+        Server([EchoServiceASGIApplication(Echo())], cors_origins=("*",))

@@ -99,6 +99,13 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 	pytest.Dir = filepath.Join(root, "code")
 	out, err := pytest.CombinedOutput()
 	require.NoError(t, err, "the scaffold's tests fail:\n%s", out)
+	// And it is lint- and format-clean as scaffolded, with the project's own ruff.
+	for _, args := range [][]string{{"run", "ruff", "check", "src", "tests"}, {"run", "ruff", "format", "--check", "src", "tests"}} {
+		ruff := exec.Command("uv", args...)
+		ruff.Dir = filepath.Join(root, "code")
+		out, err := ruff.CombinedOutput()
+		require.NoError(t, err, "uv %s:\n%s", strings.Join(args, " "), out)
+	}
 
 	started, err := runtime.Start(ctx, &runtimev1.StartRequest{})
 	require.NoError(t, err)
