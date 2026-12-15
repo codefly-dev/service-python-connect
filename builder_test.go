@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -141,12 +143,14 @@ func TestAServiceThatCannotAdmitACallIsNotBuilt(t *testing.T) {
 }
 
 func TestHypercornBindsEveryDeclaredPort(t *testing.T) {
+	grpcPort, connectPort := uint16(grpcContainerPort()), uint16(connectContainerPort())
+	bind := func(port uint16) string { return net.JoinHostPort("0.0.0.0", strconv.Itoa(int(port))) }
 	require.Equal(t,
-		[]string{"run", "hypercorn", hop.EntryApp, "--bind", "0.0.0.0:7001", "--bind", "0.0.0.0:7002", "--reload"},
-		hypercornArgs(hop.EntryApp, 7001, 7002, true))
+		[]string{"run", "hypercorn", hop.EntryApp, "--bind", bind(grpcPort), "--bind", bind(connectPort), "--reload"},
+		hypercornArgs(hop.EntryApp, grpcPort, connectPort, true))
 	require.Equal(t,
-		[]string{"run", "hypercorn", hop.UnadmittedApp, "--bind", "0.0.0.0:7002"},
-		hypercornArgs(hop.UnadmittedApp, 0, 7002, false))
+		[]string{"run", "hypercorn", hop.UnadmittedApp, "--bind", bind(connectPort)},
+		hypercornArgs(hop.UnadmittedApp, 0, connectPort, false))
 }
 
 func recipeRequest(outputDir string) *builderv1.BuildRequest {
