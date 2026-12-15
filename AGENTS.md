@@ -40,6 +40,9 @@ Fleet standard — [handbook#68](https://github.com/obin-ai/handbook/issues/68).
   gRPC-Web and gRPC) and refuses in the caller's protocol: `grpc-status: 16` in
   trailers for gRPC, trailers-only for gRPC-Web, an end-stream error for
   Connect streaming, HTTP 401 with the Connect error body otherwise.
+- **Cross-origin browser access is off by default.** The scaffold's `Server`
+  answers a preflight and adds CORS headers only for the exact origins the
+  author lists (`cors_origins` in `src/main.py`); a wildcard is refused.
 - **Pin generator and runtime together.** The companion pins
   `protoc-gen-connectrpc`; the scaffold pins `connectrpc` to the same version.
   Generated code has changed between minor versions.
@@ -58,7 +61,9 @@ go test -race ./...
 matters: Create, Sync through the proto companion, Init with a real uv, the
 scaffold's own pytest, Start with Hypercorn on both ports, then Connect (both
 ports) and grpc-go calls, stamped by the authority library's `hoptest` fixture
-and unstamped. It skips without uv or Docker — a green `-short` run proves
+and unstamped. `container_test.go` builds the emitted recipe with a real docker
+and starts a service in the container runtime; `deployment_test.go` renders the
+kustomize templates through core's conformance. The Docker ones skip without uv or Docker — a green `-short` run proves
 little. Run Go tests with a throwaway `HOME`/`TMPDIR`.
 
 ## Where things live

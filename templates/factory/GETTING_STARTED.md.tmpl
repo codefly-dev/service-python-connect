@@ -27,6 +27,11 @@ in the caller's protocol otherwise. Read who a call is for from
 only paths served unauthenticated. That entry is codefly's file, rewritten on
 every start; `src/hop.py` is yours, but editing it can stop the verification.
 
+## Browsers
+
+A page on another origin may call the service only when its exact origin is
+listed in `cors_origins` in `code/src/main.py`. None is listed by default.
+
 Your service refuses to start until the composition delivers
 `authority/endpoint`, `CODEFLY__MODULE` and, outside a local run,
 `hop/replay-connection`.
