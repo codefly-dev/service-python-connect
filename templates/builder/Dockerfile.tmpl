@@ -1,0 +1,117 @@
+{{if .GitSources -}}
+# syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
+# The git commits uv.lock pins (git_source_downloads in the recipe), fetched by
+# the caller on its own machine, with its own credentials, before any image
+# build, and supplied here as the build context of this name: one bare mirror
+# per repository. Without a caller supplying it, the stage is empty and uv
+# fetches them from the network as it always did.
+FROM scratch AS uvsources
+
+{{end -}}
+# The builder image — installs the venv via uv, then we copy it into the runtime.
+FROM {{.Builder}} as builder
+
+# uv is part of what the recipe has to state. A base image carries whichever uv
+# it happened to be built with, so a project written against a newer `[tool.uv]`
+# key resolves on the developer's machine and fails inside the builder stage
+# with a TOML parse error naming a field that uv there does not know. Copying a
+# pinned uv in makes the tool that reads pyproject.toml and uv.lock a declared
+# input of the recipe instead of a property of the base image.
+COPY --from={{.UVImage}} /uv /usr/local/bin/uv
+
+WORKDIR {{.ProjectWorkdir}}
+{{- if .UVWorkspace}}
+
+# The project is a member of the uv workspace rooted at "{{.UVWorkspace.Root}}"
+# in the service. uv reads the lock and every member from that root, so the
+# workspace is copied whole and the project is synced from its own directory,
+# which is how `uv sync` resolves it on the host.
+COPY {{.UVWorkspace.Root}} {{.UVWorkspace.Root}}
+WORKDIR {{.MemberWorkdir}}
+{{- else}}
+
+COPY {{.ServicePrefix}}code/pyproject.toml {{.ServicePrefix}}code/uv.lock ./
+{{- if .Carried}}
+
+# A `[tool.uv.sources]` path leaving the project, placed at the same
+# repository-relative path the developer resolves it from, so the directive and
+# the lockfile entry that record it resolve here to what they resolve to there.
+{{- range .Carried}}
+COPY {{.Context}} {{.Image}}
+{{- end}}
+{{- end}}
+{{- end}}
+
+# Install deps to a project-local .venv. --frozen installs the locked resolution
+# as it stands instead of re-resolving it at build time. --no-editable installs
+# workspace members and path sources as packages in the venv rather than links
+# to builder-stage sources, which the runtime stage does not carry.
+#
+# A project whose requires-python the base image's Python does not satisfy gets
+# the interpreter uv installs for it, as on the host. It is installed where the
+# runtime stage copies it from, so the venv's interpreter exists there too.
+ENV UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_INSTALL_DIR=/opt/uv/python
+{{- if .GitSources}}
+#
+# With the caller's mirrors, git reads each locked repository from its mirror
+# instead of the URL the lock records (uv hands git that URL unchanged), so no
+# credential is needed, and a commit missing from the mirror fails here rather
+# than prompting for one. The mappings are appended after the git configuration
+# the environment already carries, when its GIT_CONFIG_COUNT is a plain count;
+# otherwise the configuration is left alone and the sources are fetched as
+# without a mirror. An image whose own git configuration (system, global or
+# environment) already rewrites a declared repository's URL keeps its rewrite:
+# git prefers it, and the build fetches that source as it does without a mirror.
+RUN --mount=type=bind,from=uvsources,target=/uvsources \
+    if [ -n "$(ls -A /uvsources)" ]; then \
+      n=${GIT_CONFIG_COUNT:-0}; n=${n#+}; \
+      case $n in ''|*[!0-9]*) n= ;; *) while [ "${n#0}" != "$n" ] && [ -n "${n#0}" ]; do n=${n#0}; done; [ ${#n} -le 4 ] || n= ;; esac; \
+      if [ -z "$n" ]; then echo "inherited GIT_CONFIG_COUNT is not a plain count; git sources are fetched without the mirror"; \
+      else export GIT_TERMINAL_PROMPT=0{{range $i, $source := .GitSources}} \
+        "GIT_CONFIG_KEY_$((n+{{$i}}))=url.file:///uvsources/{{$source.Path}}.insteadOf" "GIT_CONFIG_VALUE_$((n+{{$i}}))="'{{$source.Repository}}'{{end}} \
+        GIT_CONFIG_COUNT=$((n+{{len .GitSources}})); fi; \
+    fi && \
+    mkdir -p /opt/uv/python && uv sync --frozen --no-dev --no-install-project --no-editable
+{{- else}}
+RUN mkdir -p /opt/uv/python && uv sync --frozen --no-dev --no-install-project --no-editable
+{{- end}}
+
+
+# Runtime
+FROM {{.Builder}} as runtime
+
+WORKDIR /app
+
+# UID pinned to match runAsUser in the kustomize Deployment: Kubernetes'
+# runAsNonRoot check rejects a container whose image user is non-numeric.
+RUN adduser -D -u 1000 appuser
+USER appuser
+
+ENV VIRTUAL_ENV=/app/.venv \
+    PATH="/app/.venv/bin:$PATH"
+
+COPY --from=builder /opt/uv/python /opt/uv/python
+COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
+
+COPY --chown=appuser {{.ServicePrefix}}service.codefly.yaml .
+
+{{ range .Components}}
+COPY --chown=appuser {{$.ServicePrefix}}{{.}} {{.}}
+{{end}}
+
+{{ range .Envs}}
+ENV {{.Key}} {{.Value}}
+{{end}}
+
+WORKDIR /app/code
+
+# The ASGI entry this agent owns (hop.go): it wraps the application in the
+# authority's admission, so the image serves what a native start serves and the
+# wrap is not something the application's own source can remove.
+COPY --chown=appuser {{.ServicePrefix}}code/{{.HopEntry}} ./
+
+# One Hypercorn, every declared endpoint's port: each answers Connect and
+# gRPC-Web over HTTP/1.1 and HTTP/2, and gRPC over HTTP/2 cleartext.
+CMD ["hypercorn", "{{.ServedApp}}"{{range .Ports}}, "--bind", "0.0.0.0:{{.}}"{{end}}]

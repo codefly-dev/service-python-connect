@@ -1,0 +1,10 @@
+publisher: codefly.dev
+kind: codefly:service
+name: python-connect
+version: 0.0.1
+release:
+  owner: workflow
+  workflow: releaser.yml
+source:
+  directory: .
+  agent: codefly.dev/go:0.0.77

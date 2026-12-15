@@ -1,0 +1,15 @@
+# `codefly sync` generates through the proto companion — never a buf of your
+# own — and writes the stubs to code/src/gen/, which is regenerated, ignored by
+# git and excluded from lint. Both plugins are the companion's, pinned by its
+# image, so two machines regenerate the same bytes.
+version: v2
+plugins:
+  # The messages (*_pb2), compiled by the grpc_tools the companion pins.
+  - local: protoc-gen-codefly-python
+    out: ../code/src/gen
+  # The service base class, its ASGI application and the typed clients
+  # (*_connect), by the ConnectRPC generator the companion pins with the
+  # connectrpc runtime code/pyproject.toml pins.
+  - local: protoc-gen-connectrpc
+    out: ../code/src/gen
+    opt: protobuf=google

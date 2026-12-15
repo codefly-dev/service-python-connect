@@ -1,0 +1,11 @@
+version: v2
+lint:
+  use:
+    - STANDARD
+  except:
+    # Codefly reads the contract at proto/api.proto (core's standards.ProtoPath),
+    # whatever its package: the file cannot move to a package directory.
+    - PACKAGE_DIRECTORY_MATCH
+breaking:
+  use:
+    - FILE

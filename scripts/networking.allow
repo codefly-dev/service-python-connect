@@ -1,0 +1,4 @@
+# Reviewed networking exceptions (codefly-dev/sdk-go cmd/netguard): class	path	literal	reason.
+transport	lifecycle_test.go	google.golang.org/grpc.NewClient	The end-to-end test is the native gRPC caller of the service it launched, dialling the port Init mapped, as a Go service of the workspace would.
+transport	lifecycle_test.go	net/http.NewRequest	The end-to-end test is the Connect caller of the service it launched, on the ports Init mapped.
+transport	lifecycle_test.go	net/http.Client.Do	The end-to-end test is the Connect caller of the service it launched, on the ports Init mapped.

@@ -1,0 +1,16 @@
+*.so
+.idea
+go.work*
+dist
+*.pyc
+__pycache__
+
+dist/
+testdata/container*
+testdata/native*
+service-python-connect
+go.work
+go.work.sum
+*.test
+*.out
+testdata/connect*

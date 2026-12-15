@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Service.Name.DNSCase }}
+  namespace: {{ .Namespace }}
+spec:
+  replicas: {{ .Replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Service.Name.DNSCase }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Service.Name.DNSCase }}
+        sha: {{ .Sha }}
+    spec:
+      automountServiceAccountToken: {{ .Deployment.Parameters.AutomountServiceAccountToken }}
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ .Service.Name.DNSCase }}
+          image: {{ .Image.FullName }}
+          ports:
+{{- if .Deployment.Parameters.GRPCPort }}
+            - name: grpc
+              containerPort: {{ .Deployment.Parameters.GRPCPort }}
+{{- end }}
+            - name: connect
+              containerPort: {{ .Deployment.Parameters.ConnectPort }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+{{ .Deployment.Parameters.Probes }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+{{- with .PodOverlay }}
+{{- range .ConfigMounts }}
+            - name: {{ .VolumeName }}
+              mountPath: {{ .MountPath }}
+              readOnly: {{ .ReadOnly }}
+{{- end }}
+{{- end }}
+          envFrom:
+            - configMapRef:
+                name: config-{{ .Service.Name.DNSCase }}
+{{- if not .Restricted }}
+            - secretRef:
+                name: secret-{{ .Service.Name.DNSCase }}
+{{- end }}
+          env:
+            # readOnlyRootFilesystem makes $HOME unwritable; point caches at the
+            # writable scratch mount so libraries that use ~/.cache still work.
+            - name: HOME
+              value: /tmp
+{{- if .Restricted }}
+{{- range $environmentVariable, $reference := .SecretReferences }}
+            - name: {{ $environmentVariable }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $reference.Name }}
+                  key: {{ $reference.Key }}
+                  optional: {{ $reference.Optional }}
+{{- end }}
+{{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+{{- with .PodOverlay }}
+{{- range .ConfigMounts }}
+        - name: {{ .VolumeName }}
+          configMap:
+            name: {{ .ConfigMapName }}
+            optional: {{ .Optional }}
+{{- end }}
+{{- end }}
