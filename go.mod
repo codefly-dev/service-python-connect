@@ -5,8 +5,8 @@ go 1.27.5
 require (
 	github.com/codefly-dev/authority/libraries/authority-client/go v0.2.1-0.20261125191925-75e89768397f
 	github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261125191925-75e89768397f
-	github.com/codefly-dev/core v0.20.9-0.20261215182638-c888f3669347
-	github.com/codefly-dev/service-python v0.0.72-0.20261215182630-0f23a7b7c3d9
+	github.com/codefly-dev/core v0.20.9
+	github.com/codefly-dev/service-python v0.0.72
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
