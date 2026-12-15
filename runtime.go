@@ -959,7 +959,9 @@ func (s *Runtime) applyStartInputs(ctx context.Context, req *runtimev1.StartRequ
 			wool.Field("access", networkAccess.GetKind()),
 			wool.Field("endpoints", strings.Join(unresolved, ", ")))
 	}
-	if err := s.EnvironmentVariables.AddEndpoints(ctx, req.GetDependenciesNetworkMappings(), networkAccess); err != nil {
+	// Replaced, not appended: a dependency this request no longer carries, or
+	// carries only for another backend, must not reach the process it starts.
+	if err := s.EnvironmentVariables.ResetDependencyEndpoints(ctx, req.GetDependenciesNetworkMappings(), networkAccess); err != nil {
 		return s.Wool.Wrapf(err, "cannot add dependency endpoints")
 	}
 

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
+	"strings"
 
 	"github.com/codefly-dev/core/agents/communicate"
 	"github.com/codefly-dev/core/agents/services"
@@ -162,11 +164,29 @@ func (s *Builder) generate(ctx context.Context) error {
 	if err != nil {
 		return s.Wool.Wrapf(err, "cannot create proto generator")
 	}
-	buf.WithGeneratedDirs(s.Local(generatedDir))
+	// Only the pinned companion: never a buf and plugins of the host's, and
+	// nothing cleaned before the companion is known to run. And an unchanged
+	// proto is a cache hit only while its stubs exist — they are git-ignored,
+	// so deleting them is ordinary, and the application cannot import without
+	// them.
+	buf.WithGeneratedDirs(s.Local(generatedDir)).
+		RequireCompanion().
+		WithExpectedOutputs(generatedStubs(s.Local(generatedDir))...)
 	if err := buf.Generate(ctx); err != nil {
 		return s.Wool.Wrapf(err, "cannot generate the Connect stubs")
 	}
 	return nil
+}
+
+// generatedStubs are the files generation must leave in dir for the
+// application to import its service: the messages and the Connect module of
+// the contract at standards.ProtoPath (proto/api.proto).
+func generatedStubs(dir string) []string {
+	stem := strings.TrimSuffix(path.Base(standards.ProtoPath), path.Ext(standards.ProtoPath))
+	return []string{
+		filepath.Join(dir, stem+"_pb2.py"),
+		filepath.Join(dir, stem+"_connect.py"),
+	}
 }
 
 // Env + DockerTemplating are the template context of the builder Dockerfile.

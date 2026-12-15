@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -25,7 +28,10 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-const echoProcedure = "/api.v1.EchoService/Echo"
+const (
+	echoProcedure   = "/api.v1.EchoService/Echo"
+	streamProcedure = "/api.v1.EchoService/EchoStream"
+)
 
 // TestAScaffoldedServiceServesEveryProtocolBehindTheHop is the agent end to
 // end, with nothing stood in: Create scaffolds the service, Sync generates its
@@ -59,8 +65,18 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 	synced, err := builder.Sync(ctx, &builderv1.SyncRequest{})
 	require.NoError(t, err)
 	require.NotEqual(t, builderv1.SyncStatus_ERROR, synced.GetState().GetState(), synced.GetState().GetMessage())
-	for _, generated := range []string{"api_pb2.py", "api_connect.py"} {
-		require.FileExists(t, filepath.Join(root, generatedDir, generated))
+	for _, generated := range generatedStubs(filepath.Join(root, generatedDir)) {
+		require.FileExists(t, generated)
+	}
+	// The stubs are git-ignored, so a clean checkout or a `git clean` deletes
+	// them while the proto, and so its hash, stays: Sync must still put them
+	// back rather than report a cache hit.
+	require.NoError(t, os.RemoveAll(filepath.Join(root, generatedDir)))
+	synced, err = builder.Sync(ctx, &builderv1.SyncRequest{})
+	require.NoError(t, err)
+	require.NotEqual(t, builderv1.SyncStatus_ERROR, synced.GetState().GetState(), synced.GetState().GetMessage())
+	for _, generated := range generatedStubs(filepath.Join(root, generatedDir)) {
+		require.FileExists(t, generated, "Sync reported success with the stubs deleted")
 	}
 
 	runtime := NewRuntime(NewService())
@@ -105,22 +121,42 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 		require.Equal(t, "unauthenticated", refusal["code"], "%s", body)
 	}
 
-	// Native gRPC (HTTP/2 cleartext) on the gRPC endpoint, from grpc-go: what a
-	// Go service of the workspace dials.
-	conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", grpcPort), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	stamped := metadata.MD{}
-	for key, values := range authority.stamp(t, echoProcedure) {
-		stamped.Append(strings.ToLower(key), values...)
-	}
-	message, owner, err := grpcEcho(metadata.NewOutgoingContext(ctx, stamped), conn, "over grpc")
-	require.NoError(t, err)
-	require.Equal(t, "over grpc", message)
-	require.NotEmpty(t, owner)
+	for _, port := range []uint16{grpcPort, connectPort} {
+		// Native gRPC (HTTP/2 cleartext), from grpc-go: what a Go service of
+		// the workspace dials. Refused as gRPC requires: grpc-status 16 in the
+		// trailers.
+		conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", port), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		stamped := metadata.MD{}
+		for key, values := range authority.stamp(t, echoProcedure) {
+			stamped.Append(strings.ToLower(key), values...)
+		}
+		message, owner, err := grpcEcho(metadata.NewOutgoingContext(ctx, stamped), conn, "over grpc")
+		require.NoError(t, err, "port %d", port)
+		require.Equal(t, "over grpc", message)
+		require.NotEmpty(t, owner)
 
-	_, _, err = grpcEcho(ctx, conn, "unstamped")
-	require.Equal(t, codes.Unauthenticated, status.Code(err), "%v", err)
+		_, _, err = grpcEcho(ctx, conn, "unstamped")
+		require.Equal(t, codes.Unauthenticated, status.Code(err), "port %d: %v", port, err)
+
+		// gRPC-Web over HTTP/1.1, as a browser sends it: the status is read
+		// from a trailers-only response or the body's trailer frame.
+		grpcStatus, message := grpcWebEcho(t, client, port, authority.stamp(t, echoProcedure))
+		require.Equal(t, "0", grpcStatus, "port %d", port)
+		require.Equal(t, "over grpc-web", message)
+		grpcStatus, _ = grpcWebEcho(t, client, port, nil)
+		require.Equal(t, "16", grpcStatus, "port %d: an unstamped gRPC-Web call is not refused as unauthenticated", port)
+
+		// Connect server streaming: messages, then the end-of-stream envelope,
+		// which is where a refusal is carried.
+		messages, end := connectStream(t, client, port, authority.stamp(t, streamProcedure))
+		require.Equal(t, []string{"streamed", "streamed"}, messages, "port %d", port)
+		require.Empty(t, end, "port %d: an admitted stream ended in an error", port)
+		messages, end = connectStream(t, client, port, nil)
+		require.Empty(t, messages)
+		require.Equal(t, "unauthenticated", end, "port %d", port)
+	}
 
 	_, err = runtime.Stop(ctx, &runtimev1.StopRequest{})
 	require.NoError(t, err)
@@ -179,4 +215,106 @@ func grpcEcho(ctx context.Context, conn *grpc.ClientConn, message string) (strin
 		reply = reply[m:]
 	}
 	return fields[1], fields[2], nil
+}
+
+// envelope frames one message as gRPC-Web and Connect streaming both do: a
+// flags byte, the length, the payload.
+func envelope(flags byte, payload []byte) []byte {
+	frame := []byte{flags, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(frame[1:], uint32(len(payload)))
+	return append(frame, payload...)
+}
+
+// frames splits a body into its envelopes.
+func frames(t *testing.T, body []byte) (flags []byte, payloads [][]byte) {
+	t.Helper()
+	for len(body) > 0 {
+		require.GreaterOrEqual(t, len(body), 5, "a truncated envelope")
+		size := int(binary.BigEndian.Uint32(body[1:5]))
+		require.GreaterOrEqual(t, len(body), 5+size, "a truncated envelope")
+		flags = append(flags, body[0])
+		payloads = append(payloads, body[5:5+size])
+		body = body[5+size:]
+	}
+	return flags, payloads
+}
+
+func post(t *testing.T, client *http.Client, port uint16, procedure, contentType string, stamp http.Header, body []byte) *http.Response {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d%s", port, procedure), bytes.NewReader(body))
+	require.NoError(t, err)
+	if stamp != nil {
+		request.Header = stamp
+	}
+	request.Header.Set("Content-Type", contentType)
+	response, err := client.Do(request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+	return response
+}
+
+// grpcWebEcho is one gRPC-Web unary call to Echo. It returns the grpc-status
+// the call ended with — from the headers of a trailers-only response, else
+// from the body's trailer frame — and the answer's message.
+func grpcWebEcho(t *testing.T, client *http.Client, port uint16, stamp http.Header) (string, string) {
+	t.Helper()
+	request := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "over grpc-web")
+	response := post(t, client, port, echoProcedure, "application/grpc-web+proto", stamp, envelope(0, request))
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	if code := response.Header.Get("Grpc-Status"); code != "" {
+		return code, ""
+	}
+	flags, payloads := frames(t, body)
+	var message, code string
+	for i, payload := range payloads {
+		if flags[i]&0x80 == 0 {
+			number, _, n := protowire.ConsumeTag(payload)
+			require.Positive(t, n)
+			if number == 1 {
+				value, _ := protowire.ConsumeString(payload[n:])
+				message = value
+			}
+			continue
+		}
+		for _, line := range strings.Split(string(payload), "\r\n") {
+			if name, value, found := strings.Cut(line, ":"); found && strings.EqualFold(strings.TrimSpace(name), "grpc-status") {
+				code = strings.TrimSpace(value)
+			}
+		}
+	}
+	require.NotEmpty(t, code, "the gRPC-Web response carried no status")
+	return code, message
+}
+
+// connectStream is one Connect server-streaming call to EchoStream over JSON.
+// It returns the streamed messages and the code of the error the
+// end-of-stream envelope carries ("" when it carries none).
+func connectStream(t *testing.T, client *http.Client, port uint16, stamp http.Header) ([]string, string) {
+	t.Helper()
+	response := post(t, client, port, streamProcedure, "application/connect+json", stamp,
+		envelope(0, []byte(`{"message":"streamed","repeat":2}`)))
+	require.Equal(t, http.StatusOK, response.StatusCode, "a Connect stream answers 200 and reports errors in its end envelope")
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	flags, payloads := frames(t, body)
+	require.NotEmpty(t, flags)
+	require.Equal(t, byte(0x02), flags[len(flags)-1]&0x02, "the stream did not end with an end-of-stream envelope")
+	var messages []string
+	for _, payload := range payloads[:len(payloads)-1] {
+		var message map[string]string
+		require.NoError(t, json.Unmarshal(payload, &message))
+		messages = append(messages, message["message"])
+	}
+	var end struct {
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(payloads[len(payloads)-1], &end))
+	if end.Error == nil {
+		return messages, ""
+	}
+	return messages, end.Error.Code
 }

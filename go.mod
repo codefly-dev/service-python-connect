@@ -5,10 +5,11 @@ go 1.27.4
 require (
 	github.com/codefly-dev/authority/libraries/authority-client/go v0.2.1-0.20261125191925-75e89768397f
 	github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261125191925-75e89768397f
-	github.com/codefly-dev/core v0.20.9-0.20261215170939-24a085cb93a7
-	github.com/codefly-dev/service-python v0.0.72-0.20261215165123-6a44231d6a24
+	github.com/codefly-dev/core v0.20.9-0.20261215174445-ba8330d82950
+	github.com/codefly-dev/service-python v0.0.72-0.20261215174617-0e96c49ebef3
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/grpc v1.85.0
+	google.golang.org/protobuf v1.36.12
 )
 
 require (
@@ -138,7 +139,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261123191846-1e707ab9fbc2 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect

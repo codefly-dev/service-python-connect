@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/codefly-dev/service-python/pkg/hop"
 )
@@ -25,8 +26,8 @@ var hopPolicy = hop.Policy{}
 // writeHopEntry writes the entry into dir unless it already holds exactly
 // that. Hypercorn's reloader restarts the application when a loaded module's
 // modification time moves, so rewriting identical bytes on every Start would
-// restart a running service for nothing; anything else — a hand edit, a
-// shadowing package — is replaced by Entry.Write.
+// restart a running service for nothing; a hand edit is replaced by
+// Entry.Write, and a package shadowing the entry is refused by it.
 func writeHopEntry(dir string) error {
 	current, err := os.ReadFile(filepath.Join(dir, hop.EntryModule))
 	if err == nil && bytes.Equal(current, []byte(hopEntry.Source())) && !shadowed(dir) {
@@ -35,13 +36,12 @@ func writeHopEntry(dir string) error {
 	return hopEntry.Write(dir)
 }
 
-// shadowed reports whether a package of the entry's name sits beside it, which
-// Python would import instead of the module (Entry.Write removes it). A path
-// that cannot be read counts as shadowed, so Write is what reports it.
+// shadowed reports whether a regular package of the entry's name sits beside
+// it, which Python would import instead of the module; Entry.Write refuses it
+// with what to do. A namespace directory (no __init__.py) loses to the module
+// and shadows nothing. A path that cannot be read counts as shadowed, so Write
+// is what reports it.
 func shadowed(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, "codefly_hop_entry"))
-	if errors.Is(err, os.ErrNotExist) {
-		return false
-	}
-	return err != nil || info.IsDir()
+	_, err := os.Stat(filepath.Join(dir, "codefly_hop_entry", "__init__.py"))
+	return err == nil || !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }

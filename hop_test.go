@@ -32,9 +32,15 @@ func TestTheEntryIsRewrittenOnlyWhenItDiffers(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, hopEntry.Source(), string(content))
 
-	shadow := filepath.Join(dir, "codefly_hop_entry")
-	require.NoError(t, os.MkdirAll(shadow, 0o755))
+	// A namespace directory of the entry's name shadows nothing and stays.
+	namespace := filepath.Join(dir, "codefly_hop_entry")
+	require.NoError(t, os.MkdirAll(namespace, 0o755))
 	require.NoError(t, writeHopEntry(dir))
-	_, err = os.Stat(shadow)
-	require.True(t, os.IsNotExist(err), "a package shadowing the entry survived")
+	require.DirExists(t, namespace)
+
+	// A regular package would be imported instead of the entry: refused, and
+	// left as the author made it.
+	require.NoError(t, os.WriteFile(filepath.Join(namespace, "__init__.py"), []byte("app = None\n"), 0o644))
+	require.ErrorContains(t, writeHopEntry(dir), "rename or move that directory")
+	require.FileExists(t, filepath.Join(namespace, "__init__.py"))
 }
