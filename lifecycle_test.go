@@ -41,15 +41,7 @@ const (
 // the hop stamped the call, and refused as unauthenticated, in their own
 // protocol, when it did not. The scaffold's own pytest suite runs in between.
 func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
-	if testing.Short() {
-		t.Skip("generates through the proto companion and boots a service with uv")
-	}
-	if _, err := exec.LookPath("uv"); err != nil {
-		t.Skip("uv is not installed: the scaffolded service cannot run")
-	}
-	if err := exec.Command("docker", "info").Run(); err != nil {
-		t.Skipf("docker is not available, the proto companion cannot run: %v", err)
-	}
+	needsDockerAndUV(t)
 	ctx := context.Background()
 	created, root := createServiceForTest(t, map[string]*agentv1.Answer{
 		HotReload:      confirmAnswer(false),
