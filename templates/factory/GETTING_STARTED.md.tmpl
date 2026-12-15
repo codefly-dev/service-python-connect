@@ -1,7 +1,7 @@
 ## Welcome to your Connect service!
 
 `proto/api.proto` is the contract. `codefly sync` generates, into
-`code/src/gen/`, the messages, the service base class, its ASGI application
+`code/src/gen/` (commit it with the proto), the messages, the service base class, its ASGI application
 and a typed client, through the codefly proto companion (never a local `buf`).
 You implement each RPC in `code/src/service.py` and register each service in
 `code/src/main.py`.

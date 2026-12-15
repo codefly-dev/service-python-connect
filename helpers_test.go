@@ -30,6 +30,9 @@ func confirmAnswer(value bool) *agentv1.Answer {
 // returns the builder that created it and the service's root.
 func createServiceForTest(t *testing.T, answers map[string]*agentv1.Answer) (*Builder, string) {
 	t.Helper()
+	// Create generates the stubs in the proto companion, so every test that
+	// creates a service runs a container and claims its own recovery scope.
+	ownTestContainers(t)
 	ctx := context.Background()
 	require.NoError(t, os.MkdirAll("testdata", 0o755))
 	tmpDir, err := os.MkdirTemp("testdata", "connect")

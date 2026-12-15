@@ -43,6 +43,11 @@ Fleet standard — [handbook#68](https://github.com/obin-ai/handbook/issues/68).
 - **Cross-origin browser access is off by default.** The scaffold's `Server`
   answers a preflight and adds CORS headers only for the exact origins the
   author lists (`cors_origins` in `src/main.py`); a wildcard is refused.
+- **Create leaves a service as Sync leaves it.** Create generates the stubs,
+  and they are committed with the proto (never git-ignored): `src/main.py`
+  imports them, and `codefly agent ci` tests a snapshot of the new service's
+  source. Sync refuses a proto companion older than the first that ships the
+  Connect generator, by name.
 - **Pin generator and runtime together.** The companion pins
   `protoc-gen-connectrpc`; the scaffold pins `connectrpc` to the same version.
   Generated code has changed between minor versions.
@@ -52,8 +57,8 @@ Fleet standard — [handbook#68](https://github.com/obin-ai/handbook/issues/68).
 
 ```bash
 go build ./... && go vet ./... && go mod tidy -diff
-go test -short ./...    # scaffold, recipe, argv: no uv, no Docker
-go test ./...           # + the end-to-end lifecycle test (uv + Docker)
+go test -short ./...    # scaffold, recipe, argv (Docker: Create generates the stubs)
+go test ./...           # + the end-to-end, image and container tests (uv + Docker)
 go test -race ./...
 ```
 

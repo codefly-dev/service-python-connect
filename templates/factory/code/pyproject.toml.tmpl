@@ -45,8 +45,8 @@ extend-exclude = ["src/gen"]
 
 [tool.ruff.lint.isort]
 # `src` is this project's own package. Said outright, because ruff otherwise
-# decides per import by what is on disk: before `codefly sync` has generated
-# src/gen/, an import from it would be sorted as third-party.
+# decides per import by what is on disk, and a checkout without src/gen/
+# would sort an import from it as third-party.
 known-first-party = ["src"]
 
 [tool.pytest.ini_options]

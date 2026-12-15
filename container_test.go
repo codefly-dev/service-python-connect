@@ -35,14 +35,12 @@ func needsDockerAndUV(t *testing.T) {
 	if err := exec.Command("docker", "info").Run(); err != nil {
 		t.Skipf("docker is not available: %v", err)
 	}
-	// Every test here runs containers (the proto companion at least). Under
-	// `codefly agent ci` the suite inherits its launcher's recovery scope, and
-	// core refuses a container whose marker is another process's.
-	ownTestContainers(t)
 }
 
 // ownTestContainers scopes the containers this test starts to it, so core's
-// recovery removes them and nothing else.
+// recovery removes them and nothing else. Under `codefly agent ci` the suite
+// inherits its launcher's recovery scope, and core refuses a container whose
+// marker is another process's.
 func ownTestContainers(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
