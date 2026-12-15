@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Masterminds/semver"
 	"github.com/codefly-dev/core/agents/communicate"
 	"github.com/codefly-dev/core/agents/services"
 	"github.com/codefly-dev/core/agents/services/upgrade"
+	companionindex "github.com/codefly-dev/core/companions/index"
 	"github.com/codefly-dev/core/companions/proto"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	agentv1 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v1"
@@ -160,6 +162,9 @@ func (s *Builder) Sync(ctx context.Context, _ *builderv1.SyncRequest) (*builderv
 // It is cached on the proto tree, so it re-runs only when the contract or its
 // generation config changes.
 func (s *Builder) generate(ctx context.Context) error {
+	if err := requireConnectGenerator(); err != nil {
+		return err
+	}
 	buf, err := proto.NewBuf(ctx, s.Location)
 	if err != nil {
 		return s.Wool.Wrapf(err, "cannot create proto generator")
@@ -174,6 +179,32 @@ func (s *Builder) generate(ctx context.Context) error {
 		WithExpectedOutputs(generatedStubs(s.Local(generatedDir))...)
 	if err := buf.Generate(ctx); err != nil {
 		return s.Wool.Wrapf(err, "cannot generate the Connect stubs")
+	}
+	return nil
+}
+
+// minProtoCompanion is the first proto companion that ships
+// protoc-gen-connectrpc, the generator the scaffold's buf.gen.yaml names.
+const minProtoCompanion = "0.0.32"
+
+// requireConnectGenerator refuses to generate with a proto companion older
+// than the one that ships the Connect generator. Which companion a run uses is
+// its caller's choice, not this agent's (core's companion index: the CLI's
+// index.codefly.yaml, handed to every agent it spawns), so an older CLI runs
+// this agent with a companion that has no protoc-gen-connectrpc — and buf then
+// fails with nothing but an exit code. Say what is wrong and what moves it.
+func requireConnectGenerator() error {
+	selected, err := companionindex.Version("proto")
+	if err != nil {
+		return err
+	}
+	have, err := semver.NewVersion(selected)
+	if err != nil {
+		return fmt.Errorf("the proto companion version %q is not a version: %w", selected, err)
+	}
+	if have.LessThan(semver.MustParse(minProtoCompanion)) {
+		return fmt.Errorf("python-connect generates with protoc-gen-connectrpc, which the proto companion ships from %s, and this run selects proto %s: update codefly (its companion index chooses the image)",
+			minProtoCompanion, selected)
 	}
 	return nil
 }

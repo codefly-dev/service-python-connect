@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	companionindex "github.com/codefly-dev/core/companions/index"
 	agentv1 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v1"
 	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 	"github.com/codefly-dev/core/resources"
@@ -188,4 +189,27 @@ func TestSyncWithoutTheCompanionTouchesNothing(t *testing.T) {
 
 func TestTheExpectedStubsAreTheContractsModules(t *testing.T) {
 	require.Equal(t, []string{filepath.Join("gen", "api_pb2.py"), filepath.Join("gen", "api_connect.py")}, generatedStubs("gen"))
+}
+
+// Which proto companion a run uses is its caller's choice. One older than the
+// first that ships the Connect generator is refused by name, before anything
+// is cleaned, instead of failing inside buf with an exit code.
+func TestSyncRefusesACompanionWithoutTheConnectGenerator(t *testing.T) {
+	created, root := createServiceForTest(t, nil)
+	stub := filepath.Join(root, generatedDir, "api_pb2.py")
+	require.NoError(t, os.MkdirAll(filepath.Dir(stub), 0o755))
+	require.NoError(t, os.WriteFile(stub, []byte("# stub\n"), 0o644))
+	t.Setenv(companionindex.Environment, "codefly=0.0.11,go=0.0.20,node=0.0.22,proto=0.0.30,python=0.0.16")
+
+	identity, err := created.Identity.Proto()
+	require.NoError(t, err)
+	builder := NewBuilder(NewService())
+	_, err = builder.Load(context.Background(), &builderv1.LoadRequest{Identity: identity})
+	require.NoError(t, err)
+	synced, err := builder.Sync(context.Background(), &builderv1.SyncRequest{})
+	require.NoError(t, err)
+	require.Equal(t, builderv1.SyncStatus_ERROR, synced.GetState().GetState())
+	require.Contains(t, synced.GetState().GetMessage(), "ships from 0.0.32, and this run selects proto 0.0.30")
+	require.Contains(t, synced.GetState().GetMessage(), "update codefly")
+	require.FileExists(t, stub)
 }

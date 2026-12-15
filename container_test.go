@@ -35,6 +35,10 @@ func needsDockerAndUV(t *testing.T) {
 	if err := exec.Command("docker", "info").Run(); err != nil {
 		t.Skipf("docker is not available: %v", err)
 	}
+	// Every test here runs containers (the proto companion at least). Under
+	// `codefly agent ci` the suite inherits its launcher's recovery scope, and
+	// core refuses a container whose marker is another process's.
+	ownTestContainers(t)
 }
 
 // ownTestContainers scopes the containers this test starts to it, so core's
@@ -46,6 +50,9 @@ func ownTestContainers(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv(recoveryscope.EnvironmentVariable, os.Getenv(recoveryscope.EnvironmentVariable))
 	require.NoError(t, dockerrun.SetContainerRecoveryScope(scope))
+	inherited, _, err := recoveryscope.Inherited()
+	require.NoError(t, err)
+	require.NotEmpty(t, inherited)
 }
 
 // syncedService scaffolds a service and generates its stubs, as `codefly add
@@ -119,7 +126,6 @@ func TestTheImageOfAScaffoldedServiceBuilds(t *testing.T) {
 // this test's authority keys: what an admitted call does is proved natively.
 func TestAScaffoldedServiceStartsInAContainer(t *testing.T) {
 	needsDockerAndUV(t)
-	ownTestContainers(t)
 	ctx := context.Background()
 	identity, _ := syncedService(t)
 
