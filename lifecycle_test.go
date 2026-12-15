@@ -50,13 +50,6 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 	identity, err := created.Identity.Proto()
 	require.NoError(t, err)
 
-	// A freshly created service is lint-clean before its stubs exist: that is
-	// the state `codefly agent ci` lints a generated service in.
-	fresh := exec.Command("uvx", "ruff@0.17.7", "check", "src", "tests")
-	fresh.Dir = filepath.Join(root, "code")
-	lint, err := fresh.CombinedOutput()
-	require.NoError(t, err, "a fresh scaffold is not lint-clean before sync:\n%s", lint)
-
 	builder := NewBuilder(NewService())
 	loaded, err := builder.Load(ctx, &builderv1.LoadRequest{Identity: identity})
 	require.NoError(t, err)
@@ -67,9 +60,9 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 	for _, generated := range generatedStubs(filepath.Join(root, generatedDir)) {
 		require.FileExists(t, generated)
 	}
-	// The stubs are git-ignored, so a clean checkout or a `git clean` deletes
-	// them while the proto, and so its hash, stays: Sync must still put them
-	// back rather than report a cache hit.
+	// A partial checkout or a cleanup can delete the stubs while the proto, and
+	// so its hash, stays: Sync must still put them back rather than report a
+	// cache hit.
 	require.NoError(t, os.RemoveAll(filepath.Join(root, generatedDir)))
 	synced, err = builder.Sync(ctx, &builderv1.SyncRequest{})
 	require.NoError(t, err)
@@ -105,6 +98,16 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 		out, err := ruff.CombinedOutput()
 		require.NoError(t, err, "uv %s:\n%s", strings.Join(args, " "), out)
 	}
+	// Import order must not depend on the stubs being on disk: ruff classifies
+	// an import by what it finds, and a checkout without src/gen/ is linted too.
+	require.NoError(t, os.RemoveAll(filepath.Join(root, generatedDir)))
+	bare := exec.Command("uv", "run", "ruff", "check", "src", "tests")
+	bare.Dir = filepath.Join(root, "code")
+	out, err = bare.CombinedOutput()
+	require.NoError(t, err, "the scaffold is not lint-clean without its stubs:\n%s", out)
+	resynced, err := builder.Sync(ctx, &builderv1.SyncRequest{})
+	require.NoError(t, err)
+	require.NotEqual(t, builderv1.SyncStatus_ERROR, resynced.GetState().GetState(), resynced.GetState().GetMessage())
 
 	started, err := runtime.Start(ctx, &runtimev1.StartRequest{})
 	require.NoError(t, err)

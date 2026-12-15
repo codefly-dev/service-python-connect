@@ -57,8 +57,9 @@ func NewBuilder(svc *Service) *Builder {
 
 // generatedDir is where `buf generate` writes this service's own stubs — the
 // messages, the service base class, the ASGI application and the client —
-// relative to the service root: importable as src.gen, excluded from the
-// project's lint, and ignored by its git (templates/factory/code/.gitignore).
+// relative to the service root: importable as src.gen and excluded from the
+// project's lint. Create and Sync both write it, and it is committed with the
+// proto it is generated from.
 const generatedDir = "code/src/gen"
 
 // Load places the source under <service>/code and finds the endpoints this
@@ -171,9 +172,8 @@ func (s *Builder) generate(ctx context.Context) error {
 	}
 	// Only the pinned companion: never a buf and plugins of the host's, and
 	// nothing cleaned before the companion is known to run. And an unchanged
-	// proto is a cache hit only while its stubs exist — they are git-ignored,
-	// so deleting them is ordinary, and the application cannot import without
-	// them.
+	// proto is a cache hit only while its stubs exist: a partial checkout or a
+	// cleanup can remove them, and the application cannot import without them.
 	buf.WithGeneratedDirs(s.Local(generatedDir)).
 		RequireCompanion().
 		WithExpectedOutputs(generatedStubs(s.Local(generatedDir))...)
@@ -555,6 +555,14 @@ func (s *Builder) Create(ctx context.Context, _ *builderv1.CreateRequest) (*buil
 	if err := s.CreateEndpoints(ctx); err != nil {
 		return nil, s.Wool.Wrapf(err, "cannot create endpoints")
 	}
+	// Create leaves the service in the state Sync leaves it in: with its stubs.
+	// src/main.py imports them, so without them a new service imports nothing,
+	// its own tests cannot run, and the first sync would be a diff. They are
+	// committed with the proto they come from, as generated bindings are
+	// everywhere in Codefly.
+	if err := s.generate(ctx); err != nil {
+		return s.Base.Builder.CreateError(s.Wool.Wrapf(err, "cannot generate the new service's stubs"))
+	}
 	return s.Base.Builder.CreateResponse(ctx, s.Connect.Settings)
 }
 
@@ -636,7 +644,8 @@ func (s *Builder) Communicate(stream builderv1.Builder_CommunicateServer) error 
 	return nil
 }
 
-// all: so the scaffold's dotfiles (code/.gitignore) are embedded.
+// all: so the scaffold's __init__.py files are embedded: go:embed skips names
+// beginning with "_" or "." without it.
 //
 //go:embed all:templates/factory
 var factoryFS embed.FS
