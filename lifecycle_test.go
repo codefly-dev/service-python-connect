@@ -50,6 +50,13 @@ func TestAScaffoldedServiceServesEveryProtocolBehindTheHop(t *testing.T) {
 	identity, err := created.Identity.Proto()
 	require.NoError(t, err)
 
+	// A freshly created service is lint-clean before its stubs exist: that is
+	// the state `codefly agent ci` lints a generated service in.
+	fresh := exec.Command("uvx", "ruff@0.17.7", "check", "src", "tests")
+	fresh.Dir = filepath.Join(root, "code")
+	lint, err := fresh.CombinedOutput()
+	require.NoError(t, err, "a fresh scaffold is not lint-clean before sync:\n%s", lint)
+
 	builder := NewBuilder(NewService())
 	loaded, err := builder.Load(ctx, &builderv1.LoadRequest{Identity: identity})
 	require.NoError(t, err)
