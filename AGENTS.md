@@ -51,7 +51,11 @@ Fleet standard — [handbook#68](https://github.com/obin-ai/handbook/issues/68).
 - **Pin generator and runtime together.** The companion pins
   `protoc-gen-connectrpc`; the scaffold pins `connectrpc` to the same version.
   Generated code has changed between minor versions.
-- **Say what you did not verify.**
+- **Say what you did not verify**, and keep it findable: an item to test later
+  is an issue with a `verify:<trigger>` label (`on-deploy`, `on-browser`,
+  `on-generate`, `on-release`, `on-mesh`) and a row in
+  [`docs/unverified.md`](docs/unverified.md). Close the issue and delete the
+  row when the trigger proves it.
 
 ## Build and test
 
