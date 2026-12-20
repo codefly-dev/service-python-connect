@@ -93,3 +93,12 @@ little. Run Go tests with a throwaway `HOME`/`TMPDIR`.
 - `agent.codefly.yaml` carries the agent version; releases are tag-driven
   (`.github/workflows/releaser.yml`).
 - There is no `CLAUDE.md`; if one is added, it is a one-line `@AGENTS.md` pointer.
+
+## Upstream first
+
+Reuse public backend APIs, generated clients, module UI kits and host primitives.
+Fix shared gaps in the lowest layer that owns the behavior. Test there and
+verify through a consumer. Keep domain policy local and explain any duplication.
+Module playgrounds compose real services through Codefly and reuse
+`PlaygroundShell` and `PlaygroundPanelHeader` from `@codefly-dev/ui/playground`.
+Verify the signed-in edge flow and label simulations separately.

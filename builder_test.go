@@ -16,6 +16,7 @@ import (
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/standards"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/codefly-dev/service-python/pkg/hop"
 )
@@ -65,6 +66,15 @@ func TestCreateScaffoldsAProtoFirstConnectService(t *testing.T) {
 	// the authority's keys.
 	readiness := builder.Connect.ConnectEndpoint.GetHealth().GetReadiness().GetHttp()
 	require.Equal(t, hop.ReadinessPath, readiness.GetPath())
+	grpc := builder.Connect.GRPCEndpoint
+	require.NotNil(t, grpc.GetHealth().GetReadiness().GetTransport())
+	require.True(t, builder.sharedListenerHealth(grpc))
+	additional := proto.CloneOf(grpc)
+	additional.Name = "other"
+	require.False(t, builder.sharedListenerHealth(additional))
+	grpc.Health.Liveness = grpc.Health.Readiness
+	require.False(t, builder.sharedListenerHealth(grpc))
+	grpc.Health.Liveness = nil
 
 	// No visibility asked: both private.
 	require.Equal(t, resources.VisibilityPrivate, builder.Connect.GRPCEndpoint.GetVisibility())

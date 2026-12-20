@@ -24,6 +24,7 @@ import (
 	"github.com/codefly-dev/core/standards"
 	"github.com/codefly-dev/core/templates"
 	"github.com/codefly-dev/core/wool"
+	pb "google.golang.org/protobuf/proto"
 
 	pythonbuilder "github.com/codefly-dev/service-python/pkg/builder"
 	"github.com/codefly-dev/service-python/pkg/hop"
@@ -487,7 +488,7 @@ func (s *Builder) Deploy(ctx context.Context, req *builderv1.DeploymentRequest) 
 		return nil, err
 	}
 	for _, endpoint := range s.Endpoints {
-		if endpoint.GetName() != listener.GetName() && endpoint.GetHealth() != nil {
+		if endpoint.GetName() != listener.GetName() && endpoint.GetHealth() != nil && !s.sharedListenerHealth(endpoint) {
 			return nil, fmt.Errorf("declared health on additional endpoint %q requires a combined deployment probe; refusing to ignore it", endpoint.GetName())
 		}
 	}
@@ -566,6 +567,25 @@ func (s *Builder) Create(ctx context.Context, _ *builderv1.CreateRequest) (*buil
 	return s.Base.Builder.CreateResponse(ctx, s.Connect.Settings)
 }
 
+// Hypercorn binds both sockets before serving the same application. Check the
+// gRPC socket locally without calling an unstamped Health/Check RPC. Kubernetes
+// checks the shared worker's admission readiness on the Connect port.
+func grpcListenerHealth() *resources.Health {
+	return &resources.Health{Readiness: &resources.Probe{Kind: resources.ProbeKindTransport}}
+}
+
+func (s *Builder) sharedListenerHealth(endpoint *basev1.Endpoint) bool {
+	listener := s.Connect.ConnectEndpoint
+	if s.Connect.GRPCEndpoint == nil || endpoint.GetName() != s.Connect.GRPCEndpoint.GetName() {
+		return false
+	}
+	if endpoint.GetApi() != standards.GRPC || listener.GetHealth().GetReadiness().GetHttp().GetPath() != hop.ReadinessPath {
+		return false
+	}
+	expected, err := grpcListenerHealth().Proto(standards.GRPC)
+	return err == nil && pb.Equal(endpoint.GetHealth(), expected)
+}
+
 // CreateEndpoints declares the gRPC endpoint, carrying the proto contract at
 // standards.ProtoPath where core's LoadEndpoints and every dependent re-read
 // it, and the Connect endpoint, which declares the service's health.
@@ -579,10 +599,14 @@ func (s *Builder) CreateEndpoints(ctx context.Context) error {
 	if err != nil {
 		return s.Wool.Wrapf(err, "cannot load the proto contract %s", standards.ProtoPath)
 	}
-	grpcEndpoint, err := resources.NewAPI(ctx, s.endpoint(standards.GRPC), resources.ToGrpcAPI(grpcAPI))
+	grpc := s.endpoint(standards.GRPC)
+	grpc.Health = grpcListenerHealth()
+	grpcEndpoint, err := grpc.Proto()
 	if err != nil {
 		return s.Wool.Wrapf(err, "cannot create the gRPC endpoint")
 	}
+
+	grpcEndpoint.ApiDetails = resources.ToGrpcAPI(grpcAPI)
 
 	connect := s.endpoint(standards.CONNECT)
 	connect.Health = &resources.Health{

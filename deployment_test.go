@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"text/template"
 
 	agenttesting "github.com/codefly-dev/core/agents/testing"
 	"github.com/stretchr/testify/require"
@@ -101,5 +104,21 @@ func TestDeploymentWithoutAGRPCEndpointRendersOnlyConnect(t *testing.T) {
 		content, err := os.ReadFile(filepath.Join(destination, "base", file))
 		require.NoError(t, err)
 		require.NotContains(t, string(content), "grpc", file)
+	}
+}
+
+// A restricted render must also omit a standalone Namespace document from
+// the tree. GitOps checks files outside kustomization.yaml's resources.
+func TestNamespaceOwnership(t *testing.T) {
+	tmpl, err := template.ParseFS(deploymentFS, "templates/deployment/kustomize/base/namespace.yaml.tmpl")
+	require.NoError(t, err)
+	for _, restricted := range []bool{true, false} {
+		var out bytes.Buffer
+		require.NoError(t, tmpl.Execute(&out, map[string]any{"Namespace": "example", "Restricted": restricted}))
+		if restricted {
+			require.Empty(t, strings.TrimSpace(out.String()))
+		} else {
+			require.Contains(t, out.String(), "kind: Namespace")
+		}
 	}
 }
