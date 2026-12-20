@@ -4,12 +4,12 @@ go 1.27.5
 
 require (
 	github.com/Masterminds/semver v1.5.0
-	github.com/codefly-dev/authority/libraries/authority-client/go v0.2.1-0.20261125191925-75e89768397f
-	github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261125191925-75e89768397f
-	github.com/codefly-dev/core v0.20.9
+	github.com/codefly-dev/authority/libraries/authority-client/go v0.6.0
+	github.com/codefly-dev/authority/libraries/hop/go v0.6.1
+	github.com/codefly-dev/core v0.20.10
 	github.com/codefly-dev/service-python v0.0.73-0.20261220031231-1f1d1538e73c
 	github.com/stretchr/testify v1.12.1
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -31,6 +31,7 @@ require (
 	github.com/cheggaaa/pb/v3 v3.3.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
+	github.com/codefly-dev/authority/libraries/delivery/go v0.1.0 // indirect
 	github.com/codefly-dev/gortk v0.2.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
