@@ -27,3 +27,17 @@ class Echo(EchoService):
 ```
 
 See [AGENTS.md](AGENTS.md) for how the agent is built and tested.
+
+## Readiness
+
+Hypercorn binds both ports for the same application. The gRPC endpoint
+declares transport readiness because a gRPC Health/Check request without
+a hop stamp is refused. The Connect endpoint's HTTP `/ready` checks admission
+readiness for that worker. Kubernetes uses this probe for the whole pod.
+Existing services need `health: {readiness: {kind: transport}}` on the gRPC
+endpoint and a launcher that honors explicit gRPC readiness.
+
+## Contributing changes
+
+Reuse the shared API or UI primitive and fix gaps at the owning layer.
+See [Upstream first](AGENTS.md#upstream-first) for implementation and verification.
