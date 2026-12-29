@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: codefly-dev/core/.github/workflows/go-service-ci.yml@18555ee1d782b6b37957d16c0a9195f7cd6f44ed
+    uses: codefly-dev/core/.github/workflows/go-service-ci.yml@c1565789a2c93a363805aff506db04a5c273227f
     with:
       # The lifecycle test drives `uv` on the host (dependency sync, pytest,
       # Hypercorn); it isn't on the runner by default. Docker, which runs the
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           # setup-go's cache tar corrupts the downloaded toolchain module on
